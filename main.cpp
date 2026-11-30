@@ -12,20 +12,12 @@
 
 using namespace std;
 
-GLuint VBO;
-GLuint IBO;
-
-GLuint gWVPLocation;
-GLuint gSamplerLocation;
-Texture* texture = NULL;
-
 const char* pVSFileName = "../shader.vs";
 const char* pFSFileName = "../shader.fs";
 
 int width = 1920;
 int height = 1200;
 
-Transform Cube;
 Vector3f CameraPos(0.0f, 1.0f, 0.0f);
 Vector3f CameraTarget(0.0f, 0.0f, 1.0f);
 Vector3f CameraUp(0.0f, 1.0f, 0.0f);
@@ -45,15 +37,90 @@ struct Vertex {
   }
 };
 
-static void Scene()
+class Cube
+{
+  public:
+    Cube();
+    ~Cube();
+
+    bool Init();
+    void Scene();
+    void KeyboardDown(unsigned char key, int mouse_x, int mouse_y);
+    void KeyboardUp(unsigned char key, int mouse_x, int mouse_y);
+    void SpecialKeyboardUp(int key, int mouse_x, int mouse_y);
+    void SpecialKeyboardDown(int key, int mouse_x, int mouse_y);
+    void PassiveMouse(int x, int y);
+
+  private:
+    void CreateVAO();
+    void CompileShaders();
+    void AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum ShaderType);
+
+    GLuint CubeVAO = -1;
+    GLuint CubeVBO = -1;
+    GLuint CubeIBO = -1;
+
+    GLuint WVPLocation;
+    GLuint SamplerLocation;
+
+    Texture* texture = NULL;
+    Transform CubeTransform;
+};
+
+Cube::Cube()
+{
+  GLclampf Red = 0.1f, Green = 0.1f, Blue = 0.1f, Alpha = 1.0f;
+  glClearColor(Red, Green, Blue, Alpha);
+
+  glEnable(GL_CULL_FACE);
+  glFrontFace(GL_CW);
+  glCullFace(GL_BACK);
+
+}
+
+Cube::~Cube()
+{
+  if (texture){
+    delete texture;
+  }
+  if (CubeVAO != -1){
+    glDeleteVertexArrays(1, &CubeVAO);
+  }
+  if (CubeVBO != -1){
+    glDeleteVertexArrays(1, &CubeVBO);
+  }
+  if (CubeIBO != -1){
+    glDeleteVertexArrays(1, &CubeIBO);
+  }
+}
+
+bool Cube::Init()
+{
+  CreateVAO();
+  
+  glBindVertexArray(CubeVAO);
+
+  CompileShaders();
+
+  texture = new Texture(GL_TEXTURE_2D, "../craft.png");
+
+  if (!texture -> Load()){
+    return false;
+  }
+
+  texture -> Bind(GL_TEXTURE0);
+  glUniform1i(SamplerLocation, 0);
+
+  return true;
+}
+
+void Cube::Scene()
 {
   glClear(GL_COLOR_BUFFER_BIT);
-
-  Cube.Scale(0.5f, 0.5f, 0.5f);
-  Cube.Position(0.0f, 0.0f, 5.0f);
-  Cube.Rotate(0.0f, 0.0f, 0.0f);
   
-  Matrix4f Transformation = Cube.Matrix();
+  CubeTransform.Position(0.0f, 0.0f, 5.0f);
+  
+  Matrix4f Transformation = CubeTransform.Matrix();
 
   Matrix4f CameraTransform = Player.Matrix();
   Player.Move();
@@ -61,32 +128,19 @@ static void Scene()
   Matrix4f Screen = Proj.Matrix();
 
   Matrix4f WVP = Screen * CameraTransform * Transformation;
+  glUniformMatrix4fv(WVPLocation, 1, GL_TRUE, &WVP.m[0][0]);
 
-  glUniformMatrix4fv(gWVPLocation, 1, GL_TRUE, &WVP.m[0][0]);
-  
-  glBindBuffer(GL_ARRAY_BUFFER, VBO);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, IBO);
-
-  texture->Bind(GL_TEXTURE0);
-  glUniform1i(gSamplerLocation, 0);
-
-  glEnableVertexAttribArray(0);
-  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),0);
-
-  glEnableVertexAttribArray(1);
-  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(3 * sizeof(float)));
-  
-  glDrawElements(GL_TRIANGLES,36,GL_UNSIGNED_INT,0);
-
-  glDisableVertexAttribArray(0);
+  glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, 0);
 
   glutPostRedisplay();
-
   glutSwapBuffers();
 }
 
-static void CreateVertexBuffer()
+void Cube::CreateVAO()
 {
+  glGenVertexArrays(1, &CubeVAO);
+  glBindVertexArray(CubeVAO);
+
   Vertex Vertices[8];
 
   Vector2f t00 = Vector2f(0.0f, 0.0f);
@@ -103,13 +157,16 @@ static void CreateVertexBuffer()
   Vertices[6] = Vertex(Vector3f(0.5f, -0.5f, 0.5f), t01);
   Vertices[7] = Vertex(Vector3f(-0.5f, -0.5f, 0.5f), t11);
 
-  glGenBuffers(1,&VBO);
-  glBindBuffer(GL_ARRAY_BUFFER, VBO);
+  glGenBuffers(1,&CubeVBO);
+  glBindBuffer(GL_ARRAY_BUFFER, CubeVBO);
   glBufferData(GL_ARRAY_BUFFER, sizeof(Vertices), Vertices, GL_STATIC_DRAW);
-}
 
-static void CreateIndexBuffer()
-{
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),0);
+
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(3 * sizeof(float)));
+
   unsigned int Indices[] = {
     0, 1, 2,
     1, 3, 4,
@@ -125,9 +182,15 @@ static void CreateIndexBuffer()
     0, 2, 7
   };
 
-  glGenBuffers(1, &IBO);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, IBO);
+  glGenBuffers(1, &CubeIBO);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, CubeIBO);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(Indices), Indices, GL_STATIC_DRAW);
+
+  glBindVertexArray(0);
+  glEnableVertexAttribArray(0);
+  glEnableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 
 bool ReadFile(const char* pFIleName, string& outFile)
@@ -152,7 +215,7 @@ bool ReadFile(const char* pFIleName, string& outFile)
   return ret;
 }
 
-static void AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum ShaderType)
+void Cube::AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum ShaderType)
 {
   GLuint ShaderObj = glCreateShader(ShaderType);
 
@@ -183,7 +246,7 @@ static void AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum Shad
   glAttachShader(ShaderProgram, ShaderObj);
 }
 
-static void CompileShaders()
+void Cube::CompileShaders()
 {
   GLuint ShaderProgram = glCreateProgram();
 
@@ -229,6 +292,13 @@ static void CompileShaders()
   glUseProgram(ShaderProgram);
 }
 
+Cube* TheCube = NULL;
+
+void RenderScene()
+{
+  TheCube->Scene();
+}
+
 static void KeyboardDown(unsigned char key, int mouse_x, int mouse_y)
 {
   Player.KeyDown(key);
@@ -254,7 +324,7 @@ static void PassiveMouse(int x, int y)
 
 static void InitializeGlutCallbacks()
 {
-  glutDisplayFunc(Scene);
+  glutDisplayFunc(RenderScene);
 
   glutKeyboardFunc(KeyboardDown);
   glutKeyboardUpFunc(KeyboardUp);
@@ -288,24 +358,8 @@ int main(int argc, char** argv)
     return -1;
   }
 
-  GLclampf Red = 0.1f, Green = 0.1f, Blue = 0.1f, Alpha = 1.0f;
-  glClearColor(Red, Green, Blue, Alpha);
-
-  glEnable(GL_CULL_FACE);
-  glFrontFace(GL_CW);
-  glCullFace(GL_BACK);
-
-  int texture_units = 0;
-  glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &texture_units);
-  printf("Texture units: %d\n", texture_units);
-
-  CreateVertexBuffer();
-  CreateIndexBuffer();
-
-  CompileShaders();
-
-  texture = new Texture(GL_TEXTURE_2D, "../craft.png");
-  if (!texture->Load()){
+  TheCube = new Cube();
+  if (!TheCube -> Init()){
     return 1;
   }
 
