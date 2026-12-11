@@ -9,6 +9,7 @@
 #include "camera.h"
 #include "projection.h"
 #include "texture.h"
+#include "mesh.h"
 
 using namespace std;
 
@@ -37,11 +38,11 @@ struct Vertex {
   }
 };
 
-class Cube
+class Bucket
 {
   public:
-    Cube();
-    ~Cube();
+    Bucket();
+    ~Bucket();
 
     bool Init();
     void Scene();
@@ -52,22 +53,18 @@ class Cube
     void PassiveMouse(int x, int y);
 
   private:
-    void CreateVAO();
     void CompileShaders();
     void AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum ShaderType);
-
-    GLuint CubeVAO = -1;
-    GLuint CubeVBO = -1;
-    GLuint CubeIBO = -1;
 
     GLuint WVPLocation;
     GLuint SamplerLocation;
 
     Texture* texture = NULL;
-    Transform CubeTransform;
+
+    Mesh* mesh = NULL;
 };
 
-Cube::Cube()
+Bucket::Bucket()
 {
   GLclampf Red = 0.1f, Green = 0.1f, Blue = 0.1f, Alpha = 1.0f;
   glClearColor(Red, Green, Blue, Alpha);
@@ -78,31 +75,18 @@ Cube::Cube()
 
 }
 
-Cube::~Cube()
+Bucket::~Bucket()
 {
   if (texture){
     delete texture;
   }
-  if (CubeVAO != -1){
-    glDeleteVertexArrays(1, &CubeVAO);
-  }
-  if (CubeVBO != -1){
-    glDeleteVertexArrays(1, &CubeVBO);
-  }
-  if (CubeIBO != -1){
-    glDeleteVertexArrays(1, &CubeIBO);
-  }
 }
 
-bool Cube::Init()
+bool Bucket::Init()
 {
-  CreateVAO();
-  
-  glBindVertexArray(CubeVAO);
-
   CompileShaders();
 
-  texture = new Texture(GL_TEXTURE_2D, "../craft.png");
+  texture = new Texture(GL_TEXTURE_2D, "../Modelos/textures/metal.jpg");
 
   if (!texture -> Load()){
     return false;
@@ -111,86 +95,38 @@ bool Cube::Init()
   texture -> Bind(GL_TEXTURE0);
   glUniform1i(SamplerLocation, 0);
 
+  mesh = new Mesh();
+  if (!mesh->LoadMesh("../Modelos/daes/bucket.dae")){
+    return false;
+  }
+
   return true;
 }
 
-void Cube::Scene()
+void Bucket::Scene()
 {
   glClear(GL_COLOR_BUFFER_BIT);
   
-  CubeTransform.Position(0.0f, 0.0f, 5.0f);
+  Transform& worldTransform = mesh->GetWorldTransform();
+
+  worldTransform.Scale(0.01f, 0.01f, 0.01f);
+  worldTransform.Position(0.0f, 0.0f, 2.0f);
+  //worldTransform.Rotate(0.0f, 0.0f, 0.0f);
   
-  Matrix4f Transformation = CubeTransform.Matrix();
+  Matrix4f World = worldTransform.Matrix();
 
   Matrix4f CameraTransform = Player.Matrix();
   Player.Move();
 
   Matrix4f Screen = Proj.Matrix();
 
-  Matrix4f WVP = Screen * CameraTransform * Transformation;
+  Matrix4f WVP = Screen * CameraTransform * World;
   glUniformMatrix4fv(WVPLocation, 1, GL_TRUE, &WVP.m[0][0]);
 
-  glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, 0);
+  mesh->Render();
 
   glutPostRedisplay();
   glutSwapBuffers();
-}
-
-void Cube::CreateVAO()
-{
-  glGenVertexArrays(1, &CubeVAO);
-  glBindVertexArray(CubeVAO);
-
-  Vertex Vertices[8];
-
-  Vector2f t00 = Vector2f(0.0f, 0.0f);
-  Vector2f t01 = Vector2f(0.0f, 1.0f);
-  Vector2f t10 = Vector2f(1.0f, 0.0f);
-  Vector2f t11 = Vector2f(1.0f, 1.0f);
-
-  Vertices[0] = Vertex(Vector3f(0.5f, 0.5f, 0.5f), t00);
-  Vertices[1] = Vertex(Vector3f(-0.5f, 0.5f, -0.5f), t01);
-  Vertices[2] = Vertex(Vector3f(-0.5f, 0.5f, 0.5f), t10);
-  Vertices[3] = Vertex(Vector3f(0.5f, -0.5f, -0.5f), t11);
-  Vertices[4] = Vertex(Vector3f(-0.5f, -0.5f, -0.5f), t00);
-  Vertices[5] = Vertex(Vector3f(0.5f, 0.5f, -0.5f), t10);
-  Vertices[6] = Vertex(Vector3f(0.5f, -0.5f, 0.5f), t01);
-  Vertices[7] = Vertex(Vector3f(-0.5f, -0.5f, 0.5f), t11);
-
-  glGenBuffers(1,&CubeVBO);
-  glBindBuffer(GL_ARRAY_BUFFER, CubeVBO);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(Vertices), Vertices, GL_STATIC_DRAW);
-
-  glEnableVertexAttribArray(0);
-  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),0);
-
-  glEnableVertexAttribArray(1);
-  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(3 * sizeof(float)));
-
-  unsigned int Indices[] = {
-    0, 1, 2,
-    1, 3, 4,
-    5, 6, 3,
-    7, 3, 6,
-    2, 4, 7,
-    0, 7, 6,
-    0, 5, 1,
-    1, 5, 3,
-    5, 0, 6,
-    7, 4, 3,
-    2, 1, 4,
-    0, 2, 7
-  };
-
-  glGenBuffers(1, &CubeIBO);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, CubeIBO);
-  glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(Indices), Indices, GL_STATIC_DRAW);
-
-  glBindVertexArray(0);
-  glEnableVertexAttribArray(0);
-  glEnableVertexAttribArray(1);
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 
 bool ReadFile(const char* pFIleName, string& outFile)
@@ -215,7 +151,7 @@ bool ReadFile(const char* pFIleName, string& outFile)
   return ret;
 }
 
-void Cube::AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum ShaderType)
+void Bucket::AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum ShaderType)
 {
   GLuint ShaderObj = glCreateShader(ShaderType);
 
@@ -246,7 +182,7 @@ void Cube::AddShader(GLuint ShaderProgram, const char* pShaderText, GLenum Shade
   glAttachShader(ShaderProgram, ShaderObj);
 }
 
-void Cube::CompileShaders()
+void Bucket::CompileShaders()
 {
   GLuint ShaderProgram = glCreateProgram();
 
@@ -292,11 +228,11 @@ void Cube::CompileShaders()
   glUseProgram(ShaderProgram);
 }
 
-Cube* TheCube = NULL;
+Bucket* TheBucket = NULL;
 
 void RenderScene()
 {
-  TheCube->Scene();
+  TheBucket->Scene();
 }
 
 static void KeyboardDown(unsigned char key, int mouse_x, int mouse_y)
@@ -358,8 +294,8 @@ int main(int argc, char** argv)
     return -1;
   }
 
-  TheCube = new Cube();
-  if (!TheCube -> Init()){
+  TheBucket = new Bucket();
+  if (!TheBucket -> Init()){
     return 1;
   }
 
